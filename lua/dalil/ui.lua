@@ -13,6 +13,7 @@ local state = {
   chat_win = nil, ---@type integer?
   input_win = nil, ---@type integer?
   code_win = nil, ---@type integer?
+  input_height = nil, ---@type integer?
   cwd = vim.fn.getcwd(),
   block = nil, ---@type "user"|"agent"|"tool"|"notice"|nil
   agent_header = false,
@@ -290,6 +291,15 @@ function M.resize(width)
   if M.is_open() then
     vim.api.nvim_win_set_width(state.chat_win, M.chat_width(width))
   end
+  M.restore_input_height()
+end
+
+-- Closing a window below the chat (a bottom terminal, say) gives its rows to the input window, whatever
+-- 'winfixheight' says, so the input height is put back after a window closes.
+function M.restore_input_height()
+  if M.is_open() and valid_win(state.input_win) and state.input_height then
+    vim.api.nvim_win_set_height(state.input_win, state.input_height)
+  end
 end
 
 ---@param opts { width: dalil.Width, input_height: integer }
@@ -308,6 +318,7 @@ function M.open(opts)
   vim.cmd("belowright split")
   state.input_win = vim.api.nvim_get_current_win()
   vim.api.nvim_win_set_buf(state.input_win, state.input_buf)
+  state.input_height = opts.input_height
   vim.api.nvim_win_set_height(state.input_win, opts.input_height)
 
   -- `vim.wo[win][0]` works like :setlocal. Plain `vim.wo[win]` works like :set and would leak these options

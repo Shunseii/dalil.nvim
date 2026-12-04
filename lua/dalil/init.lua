@@ -233,6 +233,13 @@ function M.setup(opts)
       ui.resize(M.config.width)
     end,
   })
+  -- WinClosed fires before the window is gone and its rows are handed out, so wait until after.
+  vim.api.nvim_create_autocmd("WinClosed", {
+    group = group,
+    callback = function()
+      vim.schedule(ui.restore_input_height)
+    end,
+  })
 
   local commands = {
     Dalil = { M.toggle, "Toggle the Claude chat" },
