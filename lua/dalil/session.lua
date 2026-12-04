@@ -43,6 +43,8 @@ local state = {
   rpc = nil, ---@type table?
   session_id = nil, ---@type string?
   starting = false,
+  -- The adapter hasn't answered `initialize` yet; its reply starts the session, so nothing else may.
+  initializing = false,
   queue = {}, ---@type fun()[]
   modes = {}, ---@type { id: string, name: string }[]
   config_options = {}, ---@type table[]
@@ -186,7 +188,7 @@ end
 
 local function on_exit(code)
   local was_running = state.rpc ~= nil
-  state.rpc, state.session_id, state.starting = nil, nil, false
+  state.rpc, state.session_id, state.starting, state.initializing = nil, nil, false, false
   set_busy(false)
   if was_running and code ~= 0 and code ~= 143 then
     notice("Claude stopped (exit code " .. code .. "). Your next message continues the conversation.", "DalilError")
@@ -219,11 +221,18 @@ local function additional_directories(cwd)
   return { config }
 end
 
+---Closes a session that finished starting after you left its conversation, unless the open one uses it too.
+local function drop_stale_session(session_id)
+  if state.rpc and session_id and session_id ~= state.session_id and session_id ~= (state.conv and state.conv.session_id) then
+    state.rpc:request("session/close", { sessionId = session_id })
+  end
+end
+
 ---A session finished starting; `owner` is the conversation it was started for.
 local function session_ready(result, owner)
   if state.conv ~= owner then
     -- You switched conversations while it started; drop it.
-    state.rpc:request("session/close", { sessionId = result.sessionId })
+    drop_stale_session(result.sessionId)
     return
   end
   state.starting = false
@@ -257,6 +266,7 @@ local function create_session(owner)
     systemPrompt = system_prompt(),
   }, function(err, result)
     if state.conv ~= owner then
+      drop_stale_session(result and result.sessionId)
       return
     end
     if err or not result then
@@ -282,6 +292,9 @@ local function new_session()
     systemPrompt = system_prompt(),
   }, function(err, result)
     if state.conv ~= current then
+      if not err then
+        drop_stale_session(resume_id)
+      end
       return
     end
     if err then
@@ -319,10 +332,14 @@ local function with_session(fn)
     return
   end
   state.starting = true
+  if state.initializing then
+    return
+  end
   if state.rpc then
     return new_session()
   end
   ui.set_status({ mode = "starting…" })
+  state.initializing = true
   state.rpc = Rpc.start({
     cmd = state.config.cmd,
     env = agent_env(),
@@ -339,13 +356,17 @@ local function with_session(fn)
     clientCapabilities = { fs = { readTextFile = false, writeTextFile = false }, terminal = false },
     clientInfo = { name = "dalil.nvim", version = "0.1.0" },
   }, function(err)
+    state.initializing = false
     if err then
       state.starting = false
       state.queue = {}
       notice("Couldn't start Claude: " .. (err.message or vim.inspect(err)), "DalilError")
       return
     end
-    new_session()
+    -- Closing the conversation while this was pending means nothing is waiting for a session.
+    if state.starting then
+      new_session()
+    end
   end)
 end
 

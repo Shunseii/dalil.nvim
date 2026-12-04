@@ -212,10 +212,19 @@ function M.setup(opts)
       vim_session.write({ conversation = session.current(), open = ui.is_open() })
     end,
   })
+  -- A session file ends with `doautoall SessionLoadPost`, which fires once per loaded buffer: restore once.
+  local restore_scheduled = false
   vim.api.nvim_create_autocmd("SessionLoadPost", {
     group = group,
     callback = function()
-      vim.schedule(M.restore)
+      if restore_scheduled then
+        return
+      end
+      restore_scheduled = true
+      vim.schedule(function()
+        restore_scheduled = false
+        M.restore()
+      end)
     end,
   })
   vim.api.nvim_create_autocmd("VimResized", {
