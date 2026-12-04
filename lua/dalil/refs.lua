@@ -239,7 +239,8 @@ local function overlaps(ranges, hit)
   return false
 end
 
----Marks every reference in `buf` that isn't one yet. Unless the style is "full", each one shows as a chip.
+---Marks every reference in `buf` that isn't one yet. Unless the style is "full", each one with a line number
+---shows as a chip; a bare file name stays as written, marked as a link.
 ---With `write`, a chip's text replaces the path in the buffer (wrapping counts hidden text, so a hidden path
 ---would leave a gap the width of the path); otherwise the path stays and is hidden behind the chip, so
 ---the buffer keeps the raw text. Mid-stream, a reference at the very end of the text waits until something
@@ -281,7 +282,7 @@ function M.scan(opts)
   for i = #hits, 1, -1 do
     local hit = hits[i]
     local id
-    if style == "full" then
+    if style == "full" or not hit.ref.lnum then
       id = vim.api.nvim_buf_set_extmark(buf, ns, hit.row, hit.start, { end_col = hit.finish, hl_group = "DalilRef" })
       chips[buf][id] = nil
     elseif opts.write and (opts.settled or not hit.at_end) then

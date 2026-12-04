@@ -70,7 +70,7 @@ Each message also tells Claude which file and line your code window has open, so
 | Transcript | `<Tab>` | Expand or collapse the thinking block under the cursor |
 | Transcript | `i`, `a`, `o` | Jump to the message box |
 
-References show as chips. By default a chip shows the first line of the cited code (`spawn("claude", claudeArgs(…`), or the file name when that line is blank or only brackets. `K` shows where it points and the lines around it. With `refs = "short"` chips show the shortest file name that tells the cited files apart (`main/ask.ts:54`).
+References with a line number show as chips; a bare file name stays as written, underlined as a link. By default a chip shows the first line of the cited code (`spawn("claude", claudeArgs(…`), or the file name when that line is blank or only brackets. `K` shows where it points and the lines around it. With `refs = "short"` chips show the shortest file name that tells the cited files apart (`main/ask.ts:54`).
 
 When you move from your code back to the chat with `<C-w>` or `<C-h>`/`<C-l>`, you land in the chat window you left: the transcript where you were reading, or the message box.
 
