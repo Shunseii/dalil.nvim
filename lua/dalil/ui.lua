@@ -28,6 +28,9 @@ local schedule_scan
 local STATUS_ICON = { pending = "○", in_progress = "◐", completed = "✓", failed = "✗" }
 local STATUS_HL = { pending = "DalilToolPending", in_progress = "DalilToolPending", completed = "DalilToolDone", failed = "DalilToolFailed" }
 
+-- The window options the chat layout changes. A code window must never inherit them.
+local CHAT_WINDOW_OPTIONS = { "winhighlight", "number", "relativenumber", "signcolumn", "foldcolumn", "wrap", "linebreak", "spell", "winfixwidth", "winfixheight", "conceallevel", "concealcursor", "winbar" }
+
 local function valid_win(win)
   return win ~= nil and vim.api.nvim_win_is_valid(win)
 end
@@ -57,8 +60,6 @@ function M.setup_buffers(handlers)
   pcall(vim.treesitter.start, state.chat_buf, "markdown")
 
   state.input_buf = scratch_buf({ name = "dalil://input", filetype = "dalil_input" })
-  vim.treesitter.language.register("markdown", "dalil_input")
-  pcall(vim.treesitter.start, state.input_buf, "markdown")
 
   local function map(buf, mode, lhs, rhs, desc)
     vim.keymap.set(mode, lhs, rhs, { buffer = buf, desc = desc, nowait = true })
@@ -136,6 +137,37 @@ function M.setup_buffers(handlers)
       end
     end,
   })
+  -- A file opened while the chat has focus (`:e`, a picker, `nvim --remote`) would replace the chat buffer.
+  -- Put the chat back and show the file in the code window instead.
+  vim.api.nvim_create_autocmd("BufWinEnter", {
+    group = group,
+    callback = function(args)
+      local win = vim.api.nvim_get_current_win()
+      local own_buf = ({ [state.chat_win or -1] = state.chat_buf, [state.input_win or -1] = state.input_buf })[win]
+      if not own_buf or args.buf == own_buf then
+        return
+      end
+      vim.schedule(function()
+        if not valid_win(win) or not valid_buf(args.buf) or vim.api.nvim_win_get_buf(win) ~= args.buf then
+          return
+        end
+        local cursor = vim.api.nvim_win_get_cursor(win)
+        vim.api.nvim_win_set_buf(win, own_buf)
+        local target = M.code_window()
+        -- The buffer brings the options it last had in the chat window, so keep the code window's own.
+        local target_options = {}
+        for _, name in ipairs(CHAT_WINDOW_OPTIONS) do
+          target_options[name] = vim.wo[target][name]
+        end
+        vim.api.nvim_win_set_buf(target, args.buf)
+        for name, value in pairs(target_options) do
+          vim.wo[target][0][name] = value
+        end
+        pcall(vim.api.nvim_win_set_cursor, target, cursor)
+        vim.api.nvim_set_current_win(target)
+      end)
+    end,
+  })
   vim.api.nvim_create_autocmd("WinEnter", {
     group = group,
     callback = function()
@@ -182,9 +214,12 @@ function M.code_window()
       return win
     end
   end
-  vim.api.nvim_set_current_win(state.chat_win)
-  vim.cmd("leftabove vnew")
+  vim.cmd("topleft vnew")
   state.code_win = vim.api.nvim_get_current_win()
+  -- A new split copies the options of the window it was made from, which may be the chat.
+  for _, name in ipairs(CHAT_WINDOW_OPTIONS) do
+    vim.wo[state.code_win][0][name] = vim.go[name]
+  end
   return state.code_win
 end
 
@@ -275,8 +310,10 @@ function M.open(opts)
   vim.api.nvim_win_set_buf(state.input_win, state.input_buf)
   vim.api.nvim_win_set_height(state.input_win, opts.input_height)
 
+  -- `vim.wo[win][0]` works like :setlocal. Plain `vim.wo[win]` works like :set and would leak these options
+  -- into every window and buffer opened after the chat.
   for _, win in ipairs({ state.chat_win, state.input_win }) do
-    local wo = vim.wo[win]
+    local wo = vim.wo[win][0]
     wo.number = false
     wo.relativenumber = false
     wo.signcolumn = "no"
@@ -288,13 +325,13 @@ function M.open(opts)
     wo.conceallevel = 2
   end
   for _, win in ipairs({ state.chat_win, state.input_win }) do
-    vim.wo[win].winhighlight = "Normal:DalilNormal,NormalNC:DalilNormal,EndOfBuffer:DalilNormal,SignColumn:DalilNormal,WinBar:DalilWinBar,WinBarNC:DalilWinBar"
+    vim.wo[win][0].winhighlight = "Normal:DalilNormal,NormalNC:DalilNormal,EndOfBuffer:DalilNormal,SignColumn:DalilNormal,WinBar:DalilWinBar,WinBarNC:DalilWinBar"
   end
-  vim.wo[state.chat_win].concealcursor = "nc"
-  vim.wo[state.input_win].concealcursor = "nic"
+  vim.wo[state.chat_win][0].concealcursor = "nc"
+  vim.wo[state.input_win][0].concealcursor = "nic"
   state.focusing = false
-  vim.wo[state.input_win].winfixheight = true
-  vim.wo[state.input_win].winbar = "%#DalilInputTitle# Message %#Comment# <CR> send · <C-c> cancel · q close"
+  vim.wo[state.input_win][0].winfixheight = true
+  vim.wo[state.input_win][0].winbar ="%#DalilInputTitle# Message %#Comment# <CR> send · <C-c> cancel · q close"
   M.render_status()
   M.scroll_to_end()
 end
@@ -633,7 +670,7 @@ function M.render_status()
   end
   local title = s.title and s.title ~= "" and (" " .. s.title:gsub("%%", "%%%%")) or ""
   local busy = s.busy and "%#DalilBusy# ● working " or ""
-  vim.wo[state.chat_win].winbar = "%#DalilTitle# Claude%*" .. "%#Comment#" .. title .. "%=" .. busy .. "%#Comment#" .. table.concat(parts, " · ") .. " "
+  vim.wo[state.chat_win][0].winbar = "%#DalilTitle# Claude%*" .. "%#Comment#" .. title .. "%=" .. busy .. "%#Comment#" .. table.concat(parts, " · ") .. " "
 end
 
 return M
